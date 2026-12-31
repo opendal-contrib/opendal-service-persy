@@ -33,14 +33,19 @@ impl TempDir {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
 
-        let path = std::env::temp_dir().join(format!(
-            "opendal-persy-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&path).expect("create temporary directory");
+        Self::create_in(&std::env::temp_dir(), "opendal-persy", &NEXT)
+    }
 
-        Self { path }
+    fn create_in(parent: &Path, prefix: &str, next: &AtomicU64) -> Self {
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let path = parent.join(format!("{prefix}-{}-{index}", std::process::id()));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Self { path },
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(err) => panic!("create temporary directory {}: {err}", path.display()),
+            }
+        }
     }
 
     fn path(&self) -> &Path {
@@ -52,6 +57,45 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
     }
+}
+
+#[test]
+fn temporary_directory_collision_preserves_existing_directory() {
+    let parent = TempDir::new();
+    let next = AtomicU64::new(0);
+    let prefix = "opendal-persy-collision";
+    let collision = parent
+        .path()
+        .join(format!("{prefix}-{}-0", std::process::id()));
+    std::fs::create_dir(&collision).unwrap();
+
+    let sentinel = collision.join("sentinel.txt");
+    let existing_db = collision.join("existing.persy");
+    std::fs::write(&sentinel, b"preserve-sentinel").unwrap();
+    persy::Persy::create(&existing_db).unwrap();
+    let sentinel_before = std::fs::read(&sentinel).unwrap();
+    let db_before = std::fs::read(&existing_db).unwrap();
+
+    let fresh = TempDir::create_in(parent.path(), prefix, &next);
+    let fresh_path = fresh.path().to_path_buf();
+    persy::Persy::create(fresh_path.join("owned.persy")).unwrap();
+    drop(fresh);
+
+    let sentinel_after = std::fs::read(&sentinel).ok();
+    let db_after = std::fs::read(&existing_db).ok();
+    assert_ne!(
+        fresh_path,
+        collision,
+        "must not reuse a pre-existing temporary directory (sentinel_preserved={}, db_preserved={})",
+        sentinel_after.is_some(),
+        db_after.is_some()
+    );
+    assert!(
+        !fresh_path.exists(),
+        "fresh temporary directory must be removed"
+    );
+    assert_eq!(sentinel_after.as_deref(), Some(sentinel_before.as_slice()));
+    assert_eq!(db_after.as_deref(), Some(db_before.as_slice()));
 }
 
 fn build_operator(datafile: &Path, segment: &str, index: &str) -> Operator {
