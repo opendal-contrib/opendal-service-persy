@@ -15,3 +15,10 @@ The Apache Software Foundation (http://www.apache.org/).
 
 Apache OpenDAL, OpenDAL, and Apache are trademarks or registered trademarks of
 The Apache Software Foundation.
+
+Third-party dependency
+----------------------
+
+This product depends on Persy (https://gitlab.com/persy/persy), a separate work
+distributed under the Mozilla Public License, v. 2.0
+(https://mozilla.org/MPL/2.0/).

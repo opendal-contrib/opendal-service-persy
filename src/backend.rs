@@ -36,7 +36,9 @@ pub struct PersyBuilder {
 }
 
 impl PersyBuilder {
-    /// Set the path to the persy data directory. Will create if not exists.
+    /// Set the path to the Persy datafile. Its parent directory must already exist.
+    ///
+    /// The datafile will be created if it does not exist.
     pub fn datafile(mut self, path: &str) -> Self {
         self.config.datafile = Some(path.into());
         self
