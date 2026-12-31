@@ -279,14 +279,19 @@ mod tests {
         fn new() -> Self {
             static NEXT: AtomicU64 = AtomicU64::new(0);
 
-            let path = std::env::temp_dir().join(format!(
-                "opendal-persy-unit-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::create_dir_all(&path).expect("create temporary directory");
+            Self::create_in(&std::env::temp_dir(), "opendal-persy-unit", &NEXT)
+        }
 
-            Self { path }
+        fn create_in(parent: &Path, prefix: &str, next: &AtomicU64) -> Self {
+            loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let path = parent.join(format!("{prefix}-{}-{index}", std::process::id()));
+                match std::fs::create_dir(&path) {
+                    Ok(()) => return Self { path },
+                    Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(err) => panic!("create temporary directory {}: {err}", path.display()),
+                }
+            }
         }
 
         fn path(&self) -> &Path {
@@ -298,6 +303,31 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.path);
         }
+    }
+
+    #[test]
+    fn temp_dir_collision_preserves_existing_directory() {
+        let parent = TempDir::new();
+        let next = AtomicU64::new(0);
+        let prefix = "opendal-persy-unit-collision";
+        let collision = parent
+            .path()
+            .join(format!("{prefix}-{}-0", std::process::id()));
+        std::fs::create_dir(&collision).unwrap();
+        let sentinel = collision.join("sentinel.txt");
+        let existing_db = collision.join("existing.persy");
+        std::fs::write(&sentinel, b"keep").unwrap();
+        persy::Persy::create(&existing_db).unwrap();
+        let db_before = std::fs::read(&existing_db).unwrap();
+
+        let fresh = TempDir::create_in(parent.path(), prefix, &next);
+        let fresh_path = fresh.path().to_path_buf();
+        drop(fresh);
+
+        assert_ne!(fresh_path, collision);
+        assert!(!fresh_path.exists());
+        assert_eq!(std::fs::read(&sentinel).unwrap(), b"keep");
+        assert_eq!(std::fs::read(&existing_db).unwrap(), db_before);
     }
 
     #[tokio::test]

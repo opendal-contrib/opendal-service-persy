@@ -39,6 +39,37 @@ Services that send HTTP requests also require an HTTP transport in
 `OperationContext`. See the
 [`opendal-core` composition example](https://crates.io/crates/opendal-core).
 
+## Testing
+
+Run the unit, integration, and documentation tests with:
+
+```shell
+cargo test
+```
+
+Tests create isolated temporary Persy datafiles and remove them when they
+finish. No external service or Apache OpenDAL checkout is required.
+
+The sample settings in [`.env.example`](.env.example) can be exercised against
+a newly created disposable datafile. The configured path must not already
+exist; the test refuses to reuse an existing file.
+
+```shell
+(
+  set -euo pipefail
+  tmp="$(mktemp -d)" || exit 1
+  trap 'rm -rf -- "$tmp"' EXIT
+  OPENDAL_PERSY_DATAFILE="$tmp/test.persy" \
+  OPENDAL_PERSY_SEGMENT=data \
+  OPENDAL_PERSY_INDEX=index \
+  cargo test --test transactions configured_store
+)
+```
+
+The tests read `OPENDAL_PERSY_*` only from the process environment, never
+load a `.env` file automatically, and remove only the temporary datafiles
+they create.
+
 ## Documentation
 
 - [Service configuration and examples](https://opendal.apache.org/services/persy)

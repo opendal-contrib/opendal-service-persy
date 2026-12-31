@@ -33,14 +33,19 @@ impl TempDir {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
 
-        let path = std::env::temp_dir().join(format!(
-            "opendal-persy-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&path).expect("create temporary directory");
+        Self::create_in(&std::env::temp_dir(), "opendal-persy", &NEXT)
+    }
 
-        Self { path }
+    fn create_in(parent: &Path, prefix: &str, next: &AtomicU64) -> Self {
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let path = parent.join(format!("{prefix}-{}-{index}", std::process::id()));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Self { path },
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(err) => panic!("create temporary directory {}: {err}", path.display()),
+            }
+        }
     }
 
     fn path(&self) -> &Path {
@@ -52,6 +57,45 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
     }
+}
+
+#[test]
+fn temporary_directory_collision_preserves_existing_directory() {
+    let parent = TempDir::new();
+    let next = AtomicU64::new(0);
+    let prefix = "opendal-persy-collision";
+    let collision = parent
+        .path()
+        .join(format!("{prefix}-{}-0", std::process::id()));
+    std::fs::create_dir(&collision).unwrap();
+
+    let sentinel = collision.join("sentinel.txt");
+    let existing_db = collision.join("existing.persy");
+    std::fs::write(&sentinel, b"preserve-sentinel").unwrap();
+    persy::Persy::create(&existing_db).unwrap();
+    let sentinel_before = std::fs::read(&sentinel).unwrap();
+    let db_before = std::fs::read(&existing_db).unwrap();
+
+    let fresh = TempDir::create_in(parent.path(), prefix, &next);
+    let fresh_path = fresh.path().to_path_buf();
+    persy::Persy::create(fresh_path.join("owned.persy")).unwrap();
+    drop(fresh);
+
+    let sentinel_after = std::fs::read(&sentinel).ok();
+    let db_after = std::fs::read(&existing_db).ok();
+    assert_ne!(
+        fresh_path,
+        collision,
+        "must not reuse a pre-existing temporary directory (sentinel_preserved={}, db_preserved={})",
+        sentinel_after.is_some(),
+        db_after.is_some()
+    );
+    assert!(
+        !fresh_path.exists(),
+        "fresh temporary directory must be removed"
+    );
+    assert_eq!(sentinel_after.as_deref(), Some(sentinel_before.as_slice()));
+    assert_eq!(db_after.as_deref(), Some(db_before.as_slice()));
 }
 
 fn build_operator(datafile: &Path, segment: &str, index: &str) -> Operator {
@@ -117,4 +161,131 @@ async fn build_initializes_new_segment_and_index_in_existing_datafile() {
         op.write("k", "value-2").await.unwrap();
         assert_eq!(op.read("k").await.unwrap().to_vec(), b"value-2");
     }
+}
+
+/// A fresh Persy datafile created exclusively for one test.
+///
+/// The guard refuses pre-existing targets without opening them and removes only
+/// the datafile it created when dropped.
+struct DisposableDatafile {
+    datafile: PathBuf,
+    _temp_dir: Option<TempDir>,
+}
+
+impl DisposableDatafile {
+    fn from_env() -> Result<Self, String> {
+        match std::env::var_os("OPENDAL_PERSY_DATAFILE") {
+            Some(path) => Self::claim(PathBuf::from(path), None),
+            None => {
+                let temp_dir = TempDir::new();
+                let datafile = temp_dir.path().join("db.persy");
+                Self::claim(datafile, Some(temp_dir))
+            }
+        }
+    }
+
+    fn claim(datafile: PathBuf, temp_dir: Option<TempDir>) -> Result<Self, String> {
+        match std::fs::symlink_metadata(&datafile) {
+            Ok(_) => {
+                return Err(format!(
+                    "refusing to use pre-existing datafile path {}",
+                    datafile.display()
+                ));
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(format!(
+                    "cannot verify datafile path {} is absent: {err}",
+                    datafile.display()
+                ));
+            }
+        }
+
+        // The service builder opens with `create(true)`. Create the fresh
+        // database with `create_new(true)` first so it is only created when
+        // the path is absent, even if another writer races the check above.
+        persy::Persy::create(&datafile).map_err(|err| {
+            format!(
+                "refusing to create disposable datafile {}: {err}",
+                datafile.display()
+            )
+        })?;
+
+        Ok(Self {
+            datafile,
+            _temp_dir: temp_dir,
+        })
+    }
+
+    fn path(&self) -> &Path {
+        &self.datafile
+    }
+}
+
+impl Drop for DisposableDatafile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.datafile);
+    }
+}
+
+#[test]
+fn disposable_datafile_refuses_existing_target_without_modifying_it() {
+    let dir = TempDir::new();
+    let sentinel = dir.path().join("existing.persy");
+    std::fs::write(&sentinel, b"sentinel").unwrap();
+
+    let err = match DisposableDatafile::claim(sentinel.clone(), None) {
+        Ok(_) => panic!("existing datafile must be refused"),
+        Err(err) => err,
+    };
+    assert!(err.contains("pre-existing datafile path"), "{err}");
+    assert_eq!(std::fs::read(&sentinel).unwrap(), b"sentinel");
+}
+
+#[tokio::test]
+async fn configured_store_round_trip_uses_environment_settings() {
+    let store = match DisposableDatafile::from_env() {
+        Ok(store) => store,
+        Err(err) => panic!("{err}"),
+    };
+    let datafile = store.path().to_path_buf();
+    let segment = std::env::var("OPENDAL_PERSY_SEGMENT").unwrap_or_else(|_| "data".to_string());
+    let index = std::env::var("OPENDAL_PERSY_INDEX").unwrap_or_else(|_| "index".to_string());
+
+    static NEXT_KEY: AtomicU64 = AtomicU64::new(0);
+    let key = format!(
+        "configured-{}-{}",
+        std::process::id(),
+        NEXT_KEY.fetch_add(1, Ordering::Relaxed)
+    );
+    let value = b"configured-value".to_vec();
+
+    let op = build_operator(&datafile, &segment, &index);
+    op.write(&key, value.clone()).await.unwrap();
+    assert_eq!(op.read(&key).await.unwrap().to_vec(), value);
+    let metadata = op.stat(&key).await.unwrap();
+    assert!(metadata.is_file());
+    assert_eq!(metadata.content_length(), value.len() as u64);
+    drop(op);
+
+    {
+        let persy = persy::OpenOptions::new().open(&datafile).unwrap();
+        let mut ids = persy.get::<String, persy::PersyId>(&index, &key).unwrap();
+        let id = ids.next().expect("configured index contains the record");
+        assert!(ids.next().is_none());
+        assert_eq!(persy.read(&segment, &id).unwrap(), Some(value.clone()));
+    }
+
+    let op = build_operator(&datafile, &segment, &index);
+    assert_eq!(op.read(&key).await.unwrap().to_vec(), value);
+    op.delete(&key).await.unwrap();
+    assert_eq!(
+        op.stat(&key)
+            .await
+            .expect_err("deleted record must be absent")
+            .kind(),
+        opendal_core::ErrorKind::NotFound
+    );
+    drop(op);
+    drop(store);
 }
