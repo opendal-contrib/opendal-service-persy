@@ -52,8 +52,10 @@ scheme for `Operator::from_uri` and `Operator::via_iter`. Direct construction
 through `Operator::new` does not require registration. After registration,
 `Operator::from_uri` treats `persy:///tmp/test.persy` as the datafile path; the
 `segment` and `index` query parameters configure the segment and index names.
-Persy requires the datafile's parent directory to already exist and does not
-create it; create the directory before constructing the operator when needed.
+Use `persy:///path/to/datafile` for local datafiles; URIs with a non-local host
+are rejected unless an explicit `datafile` option supplies the path. Persy
+requires the datafile's parent directory to already exist and does not create
+it; create the directory before constructing the operator when needed.
 
 ## Testing
 

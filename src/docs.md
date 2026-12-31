@@ -41,3 +41,22 @@ async fn main() -> Result<()> {
     Ok(())
 }
 ```
+
+### Via URI
+
+Register the service with the global operator registry before constructing an
+operator from a `persy://` URI:
+
+```rust,no_run
+use opendal_core::Operator;
+use opendal_core::OperatorRegistry;
+use opendal_core::Result;
+use opendal_service_persy::register_persy_service;
+
+fn main() -> Result<()> {
+    register_persy_service(OperatorRegistry::get());
+    let _op: Operator =
+        Operator::from_uri("persy:///tmp/test.persy?segment=data&index=index")?;
+    Ok(())
+}
+```
