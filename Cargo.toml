@@ -14,11 +14,14 @@
 
 [package]
 description = "Community-supported Persy service implementation for Apache OpenDAL"
+documentation = "https://docs.rs/opendal-service-persy"
 name = "opendal-service-persy"
 readme = "README.md"
 
 edition = "2024"
 homepage = "https://github.com/opendal-contrib/opendal-service-persy"
+keywords = ["opendal", "persy", "storage", "database", "transactional"]
+categories = ["database", "filesystem"]
 license = "Apache-2.0"
 repository = "https://github.com/opendal-contrib/opendal-service-persy"
 rust-version = "1.95"

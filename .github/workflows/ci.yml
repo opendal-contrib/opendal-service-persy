@@ -71,3 +71,28 @@ jobs:
         env:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --no-deps
+
+      - name: Verify crate package
+        if: matrix.toolchain == 'stable'
+        run: |
+          set -euo pipefail
+          test -f LICENSE
+          test ! -L LICENSE
+          test -f NOTICE
+          test ! -L NOTICE
+          cargo package --locked
+          crate="$(find target/package -maxdepth 1 -type f -name 'opendal-service-persy-*.crate' -print -quit)"
+          test -n "$crate"
+          if tar -tvzf "$crate" | awk 'substr($1, 1, 1) == "l" { found = 1 } END { exit !found }'; then
+            echo "package archive contains symbolic links" >&2
+            exit 1
+          fi
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          tar -xzf "$crate" -C "$tmp"
+          package_dir="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$package_dir"
+          test -f "$package_dir/LICENSE"
+          test ! -L "$package_dir/LICENSE"
+          test -f "$package_dir/NOTICE"
+          test ! -L "$package_dir/NOTICE"

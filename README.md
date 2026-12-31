@@ -1,13 +1,23 @@
-# Apache OpenDAL™ Persy Service
+# opendal-service-persy
 
 [![CI](https://github.com/opendal-contrib/opendal-service-persy/actions/workflows/ci.yml/badge.svg)](https://github.com/opendal-contrib/opendal-service-persy/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/opendal-service-persy.svg)](https://crates.io/crates/opendal-service-persy)
+[![docs.rs](https://img.shields.io/docsrs/opendal-service-persy)](https://docs.rs/opendal-service-persy)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/opendal-contrib/opendal-service-persy/blob/main/LICENSE)
 
-> **Note:** This project is maintained by the Apache OpenDAL™ PMC as a community-supported out-of-tree component under `opendal-contrib`. It is developed and released independently outside the Apache Software Foundation (ASF) release process. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
+> **Note:** `opendal-service-persy` is independently developed and released
+> outside the Apache Software Foundation (ASF) release process and is
+> community-maintained under `opendal-contrib`. It is derived from Apache
+> OpenDAL and is not an ASF project. The Apache OpenDAL PMC does not maintain, audit, endorse, provide user support, or handle security/CVE reports for this project. Apache OpenDAL, OpenDAL, and Apache are trademarks or registered trademarks of The Apache Software Foundation.
 
-`opendal-service-persy` provides a storage backend backed by the Persy transactional
-engine for applications built with Apache OpenDAL™.
+`opendal-service-persy` provides a storage backend backed by the Persy
+transactional engine for applications built with `opendal-core`.
 
+## Compatibility
+
+| `opendal-service-persy` | `opendal-core` |
+| --- | --- |
+| `0.60.0` | `0.60.0` |
 
 ## Use with `opendal-core`
 
@@ -30,14 +40,19 @@ fn build_operator(builder: Persy) -> Result<Operator> {
 fn register_for_uri() {
     register_persy_service(OperatorRegistry::get());
 }
+
+fn build_from_uri() -> Result<Operator> {
+    register_persy_service(OperatorRegistry::get());
+    Operator::from_uri("persy:///tmp/opendal/test.persy?segment=data&index=index")
+}
 ```
 
-`register_for_uri` is only needed for scheme-driven construction through
-`Operator::from_uri` or `Operator::via_iter`.
-
-Services that send HTTP requests also require an HTTP transport in
-`OperationContext`. See the
-[`opendal-core` composition example](https://crates.io/crates/opendal-core).
+`register_persy_service(OperatorRegistry::get())` registers the `persy` URI
+scheme for `Operator::from_uri` and `Operator::via_iter`. Direct construction
+through `Operator::new` does not require registration. After registration,
+`Operator::from_uri` treats `persy:///tmp/opendal/test.persy` as the datafile
+path; the `segment` and `index` query parameters configure the segment and
+index names.
 
 ## Testing
 
@@ -72,9 +87,9 @@ they create.
 
 ## Documentation
 
-- [Service configuration and examples](https://opendal.apache.org/services/persy)
+- [Crate on crates.io](https://crates.io/crates/opendal-service-persy)
 - [Rust API documentation](https://docs.rs/opendal-service-persy)
-- [Apache OpenDAL documentation](https://opendal.apache.org/docs/)
+- [`opendal-core` 0.60.0 documentation](https://docs.rs/opendal-core/0.60.0/opendal_core/)
 
 ## License
 
