@@ -1,1 +1,17 @@
-../../../NOTICE
+opendal-service-persy
+Copyright 2026 opendal-contrib authors
+
+This product is independently developed and released by the opendal-contrib
+community outside the Apache Software Foundation (ASF) release process. It is
+not an Apache Software Foundation project and is not endorsed by the ASF.
+
+This product is derived from Apache OpenDAL.
+
+Apache OpenDAL
+Copyright 2023-2026 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+Apache OpenDAL, OpenDAL, and Apache are trademarks or registered trademarks of
+The Apache Software Foundation.
