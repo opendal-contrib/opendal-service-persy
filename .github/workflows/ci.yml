@@ -59,6 +59,13 @@ jobs:
       - name: Unit and doc tests
         run: cargo test
 
+      - name: Configured store tests
+        env:
+          OPENDAL_PERSY_DATAFILE: ${{ runner.temp }}/opendal-persy-test.persy
+          OPENDAL_PERSY_SEGMENT: data
+          OPENDAL_PERSY_INDEX: index
+        run: cargo test --test transactions configured_store
+
       - name: Check rustdoc
         if: matrix.toolchain == 'stable'
         env:

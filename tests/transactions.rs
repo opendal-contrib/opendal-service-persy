@@ -118,3 +118,76 @@ async fn build_initializes_new_segment_and_index_in_existing_datafile() {
         assert_eq!(op.read("k").await.unwrap().to_vec(), b"value-2");
     }
 }
+
+/// Removes a configured datafile only when the test created it.
+struct CreatedDatafile {
+    path: PathBuf,
+    remove_on_drop: bool,
+}
+
+impl Drop for CreatedDatafile {
+    fn drop(&mut self) {
+        if self.remove_on_drop {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+#[tokio::test]
+async fn configured_store_round_trip_uses_environment_settings() {
+    let temp_dir = std::env::var_os("OPENDAL_PERSY_DATAFILE")
+        .is_none()
+        .then(TempDir::new);
+    let datafile = match std::env::var_os("OPENDAL_PERSY_DATAFILE") {
+        Some(path) => PathBuf::from(path),
+        None => temp_dir
+            .as_ref()
+            .expect("temporary directory")
+            .path()
+            .join("db.persy"),
+    };
+    let segment = std::env::var("OPENDAL_PERSY_SEGMENT").unwrap_or_else(|_| "data".to_string());
+    let index = std::env::var("OPENDAL_PERSY_INDEX").unwrap_or_else(|_| "index".to_string());
+    let cleanup = CreatedDatafile {
+        remove_on_drop: !datafile.exists(),
+        path: datafile.clone(),
+    };
+
+    static NEXT_KEY: AtomicU64 = AtomicU64::new(0);
+    let key = format!(
+        "configured-{}-{}",
+        std::process::id(),
+        NEXT_KEY.fetch_add(1, Ordering::Relaxed)
+    );
+    let value = b"configured-value".to_vec();
+
+    let op = build_operator(&datafile, &segment, &index);
+    op.write(&key, value.clone()).await.unwrap();
+    assert_eq!(op.read(&key).await.unwrap().to_vec(), value);
+    let metadata = op.stat(&key).await.unwrap();
+    assert!(metadata.is_file());
+    assert_eq!(metadata.content_length(), value.len() as u64);
+    drop(op);
+
+    {
+        let persy = persy::OpenOptions::new().open(&datafile).unwrap();
+        let mut ids = persy.get::<String, persy::PersyId>(&index, &key).unwrap();
+        let id = ids.next().expect("configured index contains the record");
+        assert!(ids.next().is_none());
+        assert_eq!(persy.read(&segment, &id).unwrap(), Some(value.clone()));
+    }
+
+    let op = build_operator(&datafile, &segment, &index);
+    assert_eq!(op.read(&key).await.unwrap().to_vec(), value);
+    op.delete(&key).await.unwrap();
+    assert_eq!(
+        op.stat(&key)
+            .await
+            .expect_err("deleted record must be absent")
+            .kind(),
+        opendal_core::ErrorKind::NotFound
+    );
+    drop(op);
+
+    drop(cleanup);
+}
