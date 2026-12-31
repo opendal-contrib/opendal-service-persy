@@ -119,39 +119,94 @@ async fn build_initializes_new_segment_and_index_in_existing_datafile() {
     }
 }
 
-/// Removes a configured datafile only when the test created it.
-struct CreatedDatafile {
-    path: PathBuf,
-    remove_on_drop: bool,
+/// A fresh Persy datafile created exclusively for one test.
+///
+/// The guard refuses pre-existing targets without opening them and removes only
+/// the datafile it created when dropped.
+struct DisposableDatafile {
+    datafile: PathBuf,
+    _temp_dir: Option<TempDir>,
 }
 
-impl Drop for CreatedDatafile {
-    fn drop(&mut self) {
-        if self.remove_on_drop {
-            let _ = std::fs::remove_file(&self.path);
+impl DisposableDatafile {
+    fn from_env() -> Result<Self, String> {
+        match std::env::var_os("OPENDAL_PERSY_DATAFILE") {
+            Some(path) => Self::claim(PathBuf::from(path), None),
+            None => {
+                let temp_dir = TempDir::new();
+                let datafile = temp_dir.path().join("db.persy");
+                Self::claim(datafile, Some(temp_dir))
+            }
         }
     }
+
+    fn claim(datafile: PathBuf, temp_dir: Option<TempDir>) -> Result<Self, String> {
+        match std::fs::symlink_metadata(&datafile) {
+            Ok(_) => {
+                return Err(format!(
+                    "refusing to use pre-existing datafile path {}",
+                    datafile.display()
+                ));
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(format!(
+                    "cannot verify datafile path {} is absent: {err}",
+                    datafile.display()
+                ));
+            }
+        }
+
+        // The service builder opens with `create(true)`. Create the fresh
+        // database with `create_new(true)` first so it is only created when
+        // the path is absent, even if another writer races the check above.
+        persy::Persy::create(&datafile).map_err(|err| {
+            format!(
+                "refusing to create disposable datafile {}: {err}",
+                datafile.display()
+            )
+        })?;
+
+        Ok(Self {
+            datafile,
+            _temp_dir: temp_dir,
+        })
+    }
+
+    fn path(&self) -> &Path {
+        &self.datafile
+    }
+}
+
+impl Drop for DisposableDatafile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.datafile);
+    }
+}
+
+#[test]
+fn disposable_datafile_refuses_existing_target_without_modifying_it() {
+    let dir = TempDir::new();
+    let sentinel = dir.path().join("existing.persy");
+    std::fs::write(&sentinel, b"sentinel").unwrap();
+
+    let err = match DisposableDatafile::claim(sentinel.clone(), None) {
+        Ok(_) => panic!("existing datafile must be refused"),
+        Err(err) => err,
+    };
+    assert!(err.contains("pre-existing datafile path"), "{err}");
+    assert_eq!(std::fs::read(&sentinel).unwrap(), b"sentinel");
 }
 
 #[tokio::test]
 async fn configured_store_round_trip_uses_environment_settings() {
-    let temp_dir = std::env::var_os("OPENDAL_PERSY_DATAFILE")
-        .is_none()
-        .then(TempDir::new);
-    let datafile = match std::env::var_os("OPENDAL_PERSY_DATAFILE") {
-        Some(path) => PathBuf::from(path),
-        None => temp_dir
-            .as_ref()
-            .expect("temporary directory")
-            .path()
-            .join("db.persy"),
+    let store = match DisposableDatafile::from_env() {
+        Ok(store) => store,
+        Err(err) => panic!("{err}"),
     };
+    let datafile = store.path().to_path_buf();
     let segment = std::env::var("OPENDAL_PERSY_SEGMENT").unwrap_or_else(|_| "data".to_string());
     let index = std::env::var("OPENDAL_PERSY_INDEX").unwrap_or_else(|_| "index".to_string());
-    let cleanup = CreatedDatafile {
-        remove_on_drop: !datafile.exists(),
-        path: datafile.clone(),
-    };
 
     static NEXT_KEY: AtomicU64 = AtomicU64::new(0);
     let key = format!(
@@ -188,6 +243,5 @@ async fn configured_store_round_trip_uses_environment_settings() {
         opendal_core::ErrorKind::NotFound
     );
     drop(op);
-
-    drop(cleanup);
+    drop(store);
 }
