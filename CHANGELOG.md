@@ -4,7 +4,7 @@
 
 ### Added
 
-- Documented standalone usage with `opendal-core` 0.60, including registering the `persy` URI scheme for `Operator::from_uri` and `Operator::via_iter`.
+- Expanded standalone usage documentation for `opendal-core` 0.60 with a complete `Operator::from_uri` example.
 - Added integration coverage for URI construction, missing parent-directory rejection, and configured store settings from `OPENDAL_PERSY_*`.
 
 ### Fixed
