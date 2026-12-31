@@ -25,7 +25,7 @@ use super::backend::PersyBuilder;
 #[serde(default)]
 #[non_exhaustive]
 pub struct PersyConfig {
-    /// That path to the persy data file. The directory in the path must already exist.
+    /// The path to the Persy datafile. Its parent directory must already exist.
     pub datafile: Option<String>,
     /// That name of the persy segment.
     pub segment: Option<String>,
