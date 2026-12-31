@@ -43,16 +43,17 @@ fn register_for_uri() {
 
 fn build_from_uri() -> Result<Operator> {
     register_persy_service(OperatorRegistry::get());
-    Operator::from_uri("persy:///tmp/opendal/test.persy?segment=data&index=index")
+    Operator::from_uri("persy:///tmp/test.persy?segment=data&index=index")
 }
 ```
 
 `register_persy_service(OperatorRegistry::get())` registers the `persy` URI
 scheme for `Operator::from_uri` and `Operator::via_iter`. Direct construction
 through `Operator::new` does not require registration. After registration,
-`Operator::from_uri` treats `persy:///tmp/opendal/test.persy` as the datafile
-path; the `segment` and `index` query parameters configure the segment and
-index names.
+`Operator::from_uri` treats `persy:///tmp/test.persy` as the datafile path; the
+`segment` and `index` query parameters configure the segment and index names.
+Persy requires the datafile's parent directory to already exist and does not
+create it; create the directory before constructing the operator when needed.
 
 ## Testing
 
@@ -66,8 +67,9 @@ Tests create isolated temporary Persy datafiles and remove them when they
 finish. No external service or Apache OpenDAL checkout is required.
 
 The sample settings in [`.env.example`](.env.example) can be exercised against
-a newly created disposable datafile. The configured path must not already
-exist; the test refuses to reuse an existing file.
+a newly created disposable datafile. The configured path's parent directory
+must already exist, and the datafile must not already exist; the test refuses
+to reuse an existing file.
 
 ```shell
 (
@@ -93,4 +95,7 @@ they create.
 
 ## License
 
-Licensed under the Apache License, Version 2.0. See [LICENSE](https://github.com/opendal-contrib/opendal-service-persy/blob/main/LICENSE) and [NOTICE](https://github.com/opendal-contrib/opendal-service-persy/blob/main/NOTICE).
+`opendal-service-persy` is licensed under the Apache License, Version 2.0. See
+[LICENSE](https://github.com/opendal-contrib/opendal-service-persy/blob/main/LICENSE)
+and [NOTICE](https://github.com/opendal-contrib/opendal-service-persy/blob/main/NOTICE).
+The Persy dependency is licensed separately under MPL-2.0.

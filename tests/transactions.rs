@@ -22,7 +22,9 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
 use opendal_core::Operator;
+use opendal_core::OperatorRegistry;
 use opendal_service_persy::Persy;
+use opendal_service_persy::register_persy_service;
 
 /// Temporary directory removed together with its contents when dropped.
 struct TempDir {
@@ -106,6 +108,32 @@ fn build_operator(datafile: &Path, segment: &str, index: &str) -> Operator {
             .index(index),
     )
     .expect("build operator")
+}
+
+#[tokio::test]
+async fn from_uri_requires_existing_parent_directory() {
+    register_persy_service(OperatorRegistry::get());
+    let dir = TempDir::new();
+
+    let missing_parent = dir.path().join("missing").join("uri.persy");
+    let missing_uri = format!(
+        "persy://{}?segment=data&index=index",
+        missing_parent.to_str().expect("datafile path is UTF-8")
+    );
+    let err = match Operator::from_uri(missing_uri.as_str()) {
+        Ok(_) => panic!("missing parent directory must be rejected"),
+        Err(err) => err,
+    };
+    assert_eq!(err.kind(), opendal_core::ErrorKind::ConfigInvalid);
+
+    let datafile = dir.path().join("uri.persy");
+    let uri = format!(
+        "persy://{}?segment=data&index=index",
+        datafile.to_str().expect("datafile path is UTF-8")
+    );
+    let op = Operator::from_uri(uri.as_str()).unwrap();
+    op.write("uri", "value").await.unwrap();
+    assert_eq!(op.read("uri").await.unwrap().to_vec(), b"value");
 }
 
 #[tokio::test]
