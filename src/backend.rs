@@ -184,23 +184,35 @@ impl Service for PersyBackend {
         }
     }
     fn read(&self, _ctx: &OperationContext, path: &str, args: OpRead) -> Result<Self::Reader> {
-        Ok(oio::StreamReader::new(PersyReader::new(
-            self.clone(),
-            path,
-            args,
-        )))
+        let output: oio::StreamReader<PersyReader> = {
+            Ok(oio::StreamReader::new(PersyReader::new(
+                self.clone(),
+                path,
+                args,
+            )))
+        }?;
+
+        Ok(output)
     }
 
     fn write(&self, _ctx: &OperationContext, path: &str, _: OpWrite) -> Result<Self::Writer> {
-        let p = build_absolute_path(&self.root, path);
-        Ok(PersyWriter::new(self.core.clone(), p))
+        let output: PersyWriter = {
+            let p = build_absolute_path(&self.root, path);
+            Ok(PersyWriter::new(self.core.clone(), p))
+        }?;
+
+        Ok(output)
     }
 
     fn delete(&self, _ctx: &OperationContext) -> Result<Self::Deleter> {
-        Ok(oio::OneShotDeleter::new(PersyDeleter::new(
-            self.core.clone(),
-            self.root.clone(),
-        )))
+        let output: oio::OneShotDeleter<PersyDeleter> = {
+            Ok(oio::OneShotDeleter::new(PersyDeleter::new(
+                self.core.clone(),
+                self.root.clone(),
+            )))
+        }?;
+
+        Ok(output)
     }
 
     fn list(&self, _ctx: &OperationContext, _path: &str, _args: OpList) -> Result<Self::Lister> {
@@ -345,15 +357,10 @@ mod tests {
             assert_eq!(stat_meta.mode(), EntryMode::FILE);
             assert_eq!(stat_meta.content_length(), 5);
 
-            // Verify Operator with dir_stat fallback disabled also observes DIR.
-            drop((root_writer, dir_writer, file_writer, service));
-            let op = Operator::new(
-                PersyBuilder::default()
-                    .datafile(datafile.to_str().expect("valid utf-8 path"))
-                    .segment("data")
-                    .index("index"),
-            )?
-            .with_fallbacks(Fallbacks::default().with_dir_stat(false));
+            // Verify Operator with SimulateLayer::with_stat_dir(false) also observes DIR.
+            let srv: Servicer = Arc::new(service);
+            let op = Operator::from_parts(OperationContext::default(), srv)
+                .layer(layers::SimulateLayer::default().with_stat_dir(false));
             assert_eq!(op.stat("/").await?.mode(), EntryMode::DIR);
             assert_eq!(op.stat("a/").await?.mode(), EntryMode::DIR);
             assert_eq!(op.stat("a/file.txt").await?.mode(), EntryMode::FILE);
